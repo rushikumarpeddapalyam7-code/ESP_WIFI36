@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Matrix Control | RUSHI'S_36</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 20% 0%, #172554 0%, #0f172a 55%, #070b14 100%);
+      color: #f8fafc;
+      padding: 18px;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 900px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 16px;
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      animation: cardFadeIn 0.35s ease both;
+    }
+    .card:hover {
+      border-color: #38bdf8;
+      box-shadow: 0 8px 24px rgba(2, 132, 199, 0.14);
+    }
+    @keyframes cardFadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    h2, h3 { margin: 0 0 12px; font-size: 16px; color: #38bdf8; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input[type="text"], input[type="number"], select {
+      background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+      border-radius: 8px; padding: 10px 12px; font-size: 14px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    input[type="text"]:focus, input[type="number"]:focus, select:focus {
+      outline: none;
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+    }
+    input[type="text"] { flex: 1; min-width: 220px; }
+    button {
+      background: #0284c7; color: #fff; border: none; border-radius: 8px;
+      padding: 10px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: transform 0.14s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    button:hover {
+      background: #0369a1;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
+    }
+    button:active { transform: translateY(0) scale(0.98); }
+    button.sec { background: #334155; }
+    button.sec:hover { background: #475569; box-shadow: 0 4px 12px rgba(71, 85, 105, 0.35); }
+    button.warn { background: #b45309; }
+    button.warn:hover { background: #92400e; box-shadow: 0 4px 12px rgba(180, 83, 9, 0.35); }
+    .live-box {
+      background: #090d16;
+      border: 2px solid #ef4444;
+      border-radius: 10px;
+      padding: 12px 14px;
+      color: #ff4d4d;
+      font-family: monospace;
+      font-size: 20px;
+      letter-spacing: 1.5px;
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: inset 0 0 18px rgba(239, 68, 68, 0.16);
+    }
+    .marquee-track {
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      position: relative;
+    }
+    .marquee-text {
+      display: inline-block;
+      padding-left: 100%;
+      text-shadow: 0 0 10px rgba(255, 77, 77, 0.55);
+      animation: matrixScroll var(--scroll-dur, 8s) linear infinite;
+    }
+    .marquee-text.anim-ltr {
+      animation: matrixScrollLtr var(--scroll-dur, 8s) linear infinite;
+    }
+    .marquee-text.anim-fade {
+      padding-left: 0;
+      animation: matrixFade 2.2s ease-in-out infinite;
+    }
+    .marquee-text.anim-wipe {
+      padding-left: 0;
+      animation: matrixWipe 2.4s steps(16) infinite;
+    }
+    .marquee-text.anim-slice {
+      padding-left: 0;
+      animation: matrixSlice 1.5s ease-in-out infinite alternate;
+    }
+    @keyframes matrixScroll {
+      0% { transform: translateX(0%); }
+      100% { transform: translateX(-200%); }
+    }
+    @keyframes matrixScrollLtr {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+    @keyframes matrixFade {
+      0%, 100% { opacity: 0.25; }
+      50% { opacity: 1; }
+    }
+    @keyframes matrixWipe {
+      0% { clip-path: inset(0 100% 0 0); }
+      65%, 100% { clip-path: inset(0 0 0 0); }
+    }
+    @keyframes matrixSlice {
+      0% { letter-spacing: 1px; transform: scaleY(0.92); }
+      100% { letter-spacing: 3.5px; transform: scaleY(1.06); }
+    }
+    .badge {
+      font-size: 11px; padding: 4px 8px; border-radius: 999px;
+      background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; white-space: nowrap;
+    }
+    .status-dot {
+      display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+      margin-right: 6px; background: #ef4444;
+      animation: pulseDot 1.6s infinite;
+    }
+    .status-dot.ok { background: #22c55e; }
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.25); opacity: 0.65; }
+    }
+    .grid-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .footer { text-align: center; color: #94a3b8; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <h2>ECE Dept Matrix Live Monitor</h2>
+        <div><span id="mqttDot" class="status-dot"></span><span id="mqttStatus">Connecting...</span></div>
+      </div>
+      <div class="live-box">
+        <div class="marquee-track">
+          <span id="liveMatrixText" class="marquee-text">WAITING FOR ESP32...</span>
+        </div>
+        <span id="liveModeBadge" class="badge">MAIN</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Custom Message</h3>
+      <div class="row">
+        <input id="customMsgInput" type="text" maxlength="200" placeholder="Type custom message..." onkeydown="if(event.key==='Enter') sendCustomMsg()" />
+        <button onclick="sendCustomMsg()">Send Message</button>
+        <button class="warn" onclick="sendCmd('CLEAR')">Clear</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Quick Keys</h3>
+      <div class="grid-keys">
+        <button class="sec" onclick="sendQuick('WELCOME TO ECE DEPT PVKK')">WELCOME TO ECE DEPT PVKK</button>
+        <button class="sec" onclick="sendQuick('LAB SESSION IN PROGRESS')">LAB SESSION IN PROGRESS</button>
+        <button class="sec" onclick="sendQuick('SEMINAR / WORKSHOP LIVE')">SEMINAR / WORKSHOP LIVE</button>
+        <button class="sec" onclick="sendQuick(&quot;DEVELOPED BY RUSHI'S_36&quot;)">DEVELOPED BY RUSHI'S_36</button>
+        <button class="sec" onclick="sendQuick('ESP32 + MQTT LIVE MATRIX')">ESP32 + MQTT LIVE MATRIX</button>
+        <button class="sec" onclick="sendQuick('BREAK TIME - BACK SOON')">BREAK TIME - BACK SOON</button>
+        <button class="sec" onclick="sendQuick('LUNCH TIME - BACK SOON')">LUNCH TIME - BACK SOON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Display Settings</h3>
+      <div class="row">
+        <label>Speed: <input id="speedInput" type="number" min="10" max="250" value="80" style="width:80px;" onchange="updatePreviewStyle()" /></label>
+        <button class="sec" onclick="sendCmd('SPEED:' + document.getElementById('speedInput').value)">Set Speed</button>
+
+        <label>Bright: <input id="brightInput" type="number" min="0" max="15" value="2" style="width:70px;" onchange="updatePreviewStyle()" /></label>
+        <button class="sec" onclick="sendCmd('BRIGHT:' + document.getElementById('brightInput').value)">Set Bright</button>
+
+        <select id="effectSelect" onchange="updatePreviewStyle()">
+          <option value="SCROLL_LEFT">SCROLL_LEFT (RTL)</option>
+          <option value="SCROLL_RIGHT">SCROLL_RIGHT (LTR)</option>
+          <option value="FADE">FADE</option>
+          <option value="WIPE">WIPE</option>
+          <option value="SLICE">SLICE</option>
+        </select>
+        <button class="sec" onclick="sendCmd('EFFECT:' + document.getElementById('effectSelect').value)">Apply Effect</button>
+        <button class="sec" onclick="sendCmd('PING')">Ping ESP32</button>
+      </div>
+    </div>
+
+    <div class="footer">Designed by @urs_rushi_36 | RUSHI'S_36</div>
+  </div>
+
+  <script>
+    const TOPIC_CMD = "rushi_36/matrix/cmd";
+    const TOPIC_STATE = "rushi_36/matrix/state";
+    const clientId = "web_rushi36_" + Math.random().toString(16).slice(2, 8);
+    const client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", { clientId, clean: true });
+
+    const dot = document.getElementById("mqttDot");
+    const statusEl = document.getElementById("mqttStatus");
+    const liveText = document.getElementById("liveMatrixText");
+    const liveBadge = document.getElementById("liveModeBadge");
+    const effectSelect = document.getElementById("effectSelect");
+    const speedInput = document.getElementById("speedInput");
+    const brightInput = document.getElementById("brightInput");
+
+    function updatePreviewStyle() {
+      const spd = Math.max(10, Math.min(250, Number(speedInput.value) || 80));
+      const brt = Math.max(0, Math.min(15, Number(brightInput.value) || 2));
+      const eff = effectSelect.value;
+
+      const durSec = Math.max(2.5, (spd / 12)).toFixed(1) + "s";
+      liveText.style.setProperty("--scroll-dur", durSec);
+      liveText.style.opacity = Math.max(0.3, brt / 15).toFixed(2);
+
+      liveText.className = "marquee-text";
+      if (eff === "SCROLL_RIGHT") liveText.classList.add("anim-ltr");
+      else if (eff === "FADE") liveText.classList.add("anim-fade");
+      else if (eff === "WIPE") liveText.classList.add("anim-wipe");
+      else if (eff === "SLICE") liveText.classList.add("anim-slice");
+    }
+
+    client.on("connect", () => {
+      dot.classList.add("ok");
+      statusEl.textContent = "MQTT Connected";
+      client.subscribe(TOPIC_STATE);
+    });
+
+    client.on("offline", () => {
+      dot.classList.remove("ok");
+      statusEl.textContent = "Offline";
+    });
+
+    client.on("message", (topic, message) => {
+      if (topic !== TOPIC_STATE) return;
+      try {
+        const data = JSON.parse(message.toString());
+        if (typeof data.msg === "string") {
+          liveText.textContent = data.msg || "(EMPTY)";
+        }
+        if (typeof data.speed === "number") speedInput.value = data.speed;
+        if (typeof data.bright === "number") brightInput.value = data.bright;
+        if (data.mode) {
+          liveBadge.textContent = data.mode;
+        }
+        updatePreviewStyle();
+      } catch (e) {
+        liveText.textContent = message.toString();
+      }
+    });
+
+    function sendCmd(cmd) {
+      if (!client.connected) return;
+      client.publish(TOPIC_CMD, cmd);
+    }
+
+    function sendQuick(text) {
+      liveText.textContent = text;
+      updatePreviewStyle();
+      sendCmd("MSG:" + text);
+    }
+
+    function sendCustomMsg() {
+      const input = document.getElementById("customMsgInput");
+      const val = input.value.trim();
+      if (!val) return;
+      liveText.textContent = val;
+      updatePreviewStyle();
+      sendCmd("MSG:" + val);
+      input.value = "";
+    }
+
+    updatePreviewStyle();
+  </script>
+</body>
+</html>
